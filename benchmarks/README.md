@@ -15,6 +15,7 @@ lines, listed below).
 | [`swebench_pro/`](swebench_pro/) | SWE-bench Pro | Agentic SE | Docker per instance | yes |
 | [`deepswe/`](deepswe/) | DeepSWE | Agentic SE | Docker per task | yes |
 | [`ifeval/`](ifeval/) | IFEval | Instruction following | None | no (extra) |
+| [`vision_lmms/`](vision_lmms/) | RealWorldQA, MMMU, MMMU-Pro, OCRBench, DocVQA, ChartQA, HallusionBench (lmms-eval) | Vision QA | None | no (vision) |
 | [`_shared/`](_shared/) | Code shared by several benchmarks (not a benchmark) | | | |
 
 ## Directory contract
