@@ -16,6 +16,12 @@
 #   TP           tensor parallel size; should match --gres=gpu:N                   (default: GPUs allocated)
 #   SQSH         SGLang enroot image   (default: v0.5.23 on hgx /mnt/sqsh or b300 /mnt/containers)
 #   EXTRA_ARGS   extra sglang.launch_server args (parsers, context length, ...)
+#   CONTAINER_ENV  space-separated KEY=VAL pairs passed INTO the container (enroot does not
+#                  forward the job's environment), e.g. "SGLANG_DEFAULT_THINKING=true"
+#   SHARED_DIR   dir for key file, server log, tunnel key (default /shared/phucnlt2)
+#   HF_CACHE     HF hub cache on the node (default /mnt/hf_hub_cache). Must NOT be under /tmp:
+#                the container gets a private /tmp, so a cache there is invisible to sglang.
+#   LOCAL_ROOT   node-local scratch for enroot/tmp (default /mnt/phucnlt2; /data/phucnlt2 on rtx/test nodes)
 #   REMOTE_PORT  port on the benchmark host; must match the key's permitlisten     (default: 18000)
 #   TUNNEL_HOST / TUNNEL_PORT / TUNNEL_KEY   benchmark host ssh target
 #
@@ -34,19 +40,20 @@ set -uo pipefail
 
 : "${MODEL:?MODEL is required}"
 HF_CACHE=${HF_CACHE:-/mnt/hf_hub_cache}
+SH=${SHARED_DIR:-/shared/phucnlt2}   # key/log/tunnel-key dir; node-local on nodes without /shared (rtx)
 REMOTE_PORT=${REMOTE_PORT:-18000}
 TUNNEL_HOST=${TUNNEL_HOST:-phucnlt2@61.28.228.170}
 TUNNEL_PORT=${TUNNEL_PORT:-234}
-TUNNEL_KEY=${TUNNEL_KEY:-/shared/phucnlt2/.ssh/tunnel_key}
-TUNNEL_KNOWN_HOSTS=${TUNNEL_KNOWN_HOSTS:-/shared/phucnlt2/.ssh/known_hosts_tunnel}
+TUNNEL_KEY=${TUNNEL_KEY:-$SH/.ssh/tunnel_key}
+TUNNEL_KNOWN_HOSTS=${TUNNEL_KNOWN_HOSTS:-$SH/.ssh/known_hosts_tunnel}
 EXTRA_ARGS=${EXTRA_ARGS:-}
 JOB=${SLURM_JOB_ID:-$$}
 NGPU=$(echo "${CUDA_VISIBLE_DEVICES:-0}" | tr ',' '\n' | wc -l)
 TP=${TP:-$NGPU}
 
-R=/mnt/phucnlt2                       # node-local scratch (models/images never go to /shared)
+R=${LOCAL_ROOT:-/mnt/phucnlt2}   # node-local scratch (models/images never go to /shared)
 CTMP=$R/ctmp/$JOB
-mkdir -p "$CTMP" $R/enroot/{cache,data,tmp} /shared/phucnlt2/serve
+mkdir -p "$CTMP" $R/enroot/{cache,data,tmp} $SH/serve $SH/job-logs
 export ENROOT_CACHE_PATH=$R/enroot/cache ENROOT_DATA_PATH=$R/enroot/data TMPDIR=$R/enroot/tmp
 export NVIDIA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-all}   # only the GPUs Slurm gave us
 
@@ -61,6 +68,7 @@ else
   MODEL_PATH=$(ls -d "$HF_CACHE/models--${MODEL//\//--}"/snapshots/* 2>/dev/null | head -1)
 fi
 SERVED_NAME=${SERVED_NAME:-$MODEL}
+CENV=(); for kv in ${CONTAINER_ENV:-}; do CENV+=(--env "$kv"); done
 [[ -f "${SQSH:-}" ]] || { echo "✗ no SGLang sqsh found (set SQSH)"; exit 1; }
 [[ -f "$MODEL_PATH/config.json" ]] || { echo "✗ model not found: $MODEL ($MODEL_PATH)"; exit 1; }
 [[ -f "$TUNNEL_KEY" ]] || { echo "✗ tunnel key missing: $TUNNEL_KEY"; exit 1; }
@@ -68,9 +76,9 @@ command -v ssh >/dev/null || { echo "✗ no ssh client on $(hostname)"; exit 1; 
 
 PORT=$(( 20000 + JOB % 20000 ))
 API_KEY=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-KEYFILE=/shared/phucnlt2/serve/$JOB.key
+KEYFILE=$SH/serve/$JOB.key
 ( umask 077; printf '%s\n' "$API_KEY" > "$KEYFILE" )
-SERVER_LOG=/shared/phucnlt2/job-logs/serve-tunnel_${JOB}.server.log
+SERVER_LOG=$SH/job-logs/serve-tunnel_${JOB}.server.log
 
 echo "=== job $JOB on $(hostname) $(date '+%F %T')"
 echo "model=$MODEL_PATH served_name=$SERVED_NAME tp=$TP gpus=$NVIDIA_VISIBLE_DEVICES"
@@ -94,7 +102,7 @@ trap cleanup EXIT INT TERM
 # shellcheck disable=SC2086
 setsid enroot start \
   --mount "$HF_CACHE:$HF_CACHE" --mount "$R:$R" --mount "$CTMP:/tmp" \
-  --env HOME=/tmp --env HF_HUB_OFFLINE=1 \
+  --env HOME=/tmp --env HF_HUB_OFFLINE=1 "${CENV[@]}" \
   "$SQSH" \
   python3 -m sglang.launch_server --model-path "$MODEL_PATH" --served-model-name "$SERVED_NAME" \
     --host 127.0.0.1 --port "$PORT" --tp-size "$TP" --api-key "$API_KEY" --trust-remote-code \

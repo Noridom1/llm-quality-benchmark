@@ -13,6 +13,7 @@
 #   MAX_NEW_TOKENS   generation cap for every task (default 65536, same as the text campaign;
 #                    the stock caps of 16-128 tokens would cut a thinking model's answer)
 #   STRATIFY         doc field for a round-robin --limit spread (optional)
+#   ENV_FILE         env file (default .env)
 #   VISION_BASE_URL / VISION_API_KEY_FILE   override OPENAI_BASE_URL / API_KEY from .env
 #   LMMS_JUDGE_BASE_URL / LMMS_JUDGE_API_KEY / LMMS_JUDGE_MODEL   HallusionBench judge
 #                    (default HLE_JUDGE_* from .env, model deepseek/deepseek-v4.1-flash)
@@ -22,7 +23,7 @@ cd "$(dirname "$0")/../.."
 HERE=benchmarks/vision_lmms
 . "$HERE/env.sh"
 : "${RUN_ID:?set RUN_ID}"
-set -a; . ./.env; set +a
+set -a; . "./${ENV_FILE:-.env}"; set +a
 
 BASE_URL=${VISION_BASE_URL:-$OPENAI_BASE_URL}
 if [[ -n ${VISION_API_KEY_FILE:-} ]]; then KEY=$(tr -d '\n' < "$VISION_API_KEY_FILE"); else KEY=$API_KEY; fi

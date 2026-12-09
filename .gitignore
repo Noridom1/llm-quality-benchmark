@@ -22,6 +22,7 @@
 
 # Secrets — .env.example is the tracked template.
 /.env
+/.env.run
 
 # Claude Code local session/session-tool state.
 /.claude/settings.local.json

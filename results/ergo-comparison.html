@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ergo MXFP8 / MXFP4 vs DeepSeek V4.1 Flash, GLM 5.3</title>
+<style>
+  :root { --ink:#111827; --muted:#6b7280; --track:#cbd5e1; --ergo8:#2563eb; --ergo4:#60a5fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--ink);
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+  .wrap { max-width:1500px; margin:0 auto; padding:40px 32px; }
+  .grid { display:flex; flex-wrap:wrap; justify-content:center; gap:44px 48px; }
+  .grid section { flex:0 0 440px; }
+  h2 { margin:0; font-size:24px; font-weight:700; letter-spacing:-.01em; }
+  .metric { color:var(--muted); font-size:16px; margin:4px 0 18px; }
+  .row { display:grid; grid-template-columns:205px 1fr 48px; align-items:center; gap:10px; height:34px; }
+  .name { text-align:right; font-size:16px; color:#374151; white-space:nowrap; }
+  .bar { height:20px; border-radius:4px; background:var(--track); }
+  .val { font-size:16px; color:#374151; font-variant-numeric:tabular-nums; }
+  .ergo .name, .ergo .val { color:var(--ink); font-weight:700; }
+  .ergo8 .bar { background:var(--ergo8); }
+  .ergo4 .bar { background:var(--ergo4); }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="grid" id="grid"></div></div>
+<script>
+const MODELS = ["Ergo MXFP8","Ergo MXFP4","DeepSeek V4.1 Flash FP8","DeepSeek V4.1 Flash NVFP4","GLM 5.3 FP8","GLM 5.3 NVFP4"];
+const CLS = {"Ergo MXFP8":"ergo ergo8","Ergo MXFP4":"ergo ergo4"};
+const PANELS = [
+  ["GPQA Diamond",          "accuracy, flexible-extract (198)",      [92.42,88.89,90.91,88.89,85.86,88.38]],
+  ["MMLU-Pro",              "accuracy (504), bold answers accepted", [87.50,86.51,87.10,87.10,86.31,87.70]],
+  ["LiveCodeBench",         "pass@1 (200)",                          [96.5,96.0,96.5,96.0,93.0,95.5]],
+  ["SciCode",               "sub-step accuracy (30 problems)",       [42.1,43.9,49.1,50.9,45.6,45.6]],
+  ["HLE",                   "accuracy, LLM judge (250)",             [48.0,42.0,36.8,40.8,38.4,34.4]],
+  ["BFCL v4 Non-Live",      "single-turn accuracy",                  [81.65,81.15,85.04,84.40,88.29,87.83]],
+  ["BFCL v4 Live",          "single-turn accuracy",                  [76.68,74.09,78.39,75.87,80.53,79.64]],
+  ["DeepSWE",               "pass@1 (64 tasks)",                     [73.4,65.6,65.6,70.3,75.0,65.6]],
+];
+const grid = document.getElementById("grid");
+for (const [title, metric, vals] of PANELS) {
+  const rows = MODELS.map((m,i)=>({m, v:vals[i], i})).sort((a,b)=> b.v-a.v || a.i-b.i);
+  const max = Math.max(...vals);
+  let h = `<section><h2>${title}</h2><div class="metric">${metric}</div>`;
+  for (const r of rows) {
+    h += `<div class="row ${CLS[r.m]||""}"><div class="name">${r.m}</div>
+          <div><div class="bar" style="width:${(r.v/max*100).toFixed(1)}%"></div></div>
+          <div class="val">${r.v.toFixed(1)}</div></div>`;
+  }
+  grid.insertAdjacentHTML("beforeend", h + "</section>");
+}
+</script>
+</body>
+</html>
