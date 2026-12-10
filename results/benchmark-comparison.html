@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark comparison</title>
+<style>
+  :root { --ink:#111827; --muted:#6b7280; --line:#e5e7eb; --track:#cbd5e1; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#fff; color:var(--ink);
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+  .wrap { max-width:1500px; margin:0 auto; padding:28px 32px 48px; }
+
+  /* controls */
+  .controls { border:1px solid var(--line); border-radius:10px; padding:10px 18px; margin-bottom:36px; background:#f9fafb; }
+  .ctl { display:flex; gap:14px; align-items:flex-start; padding:7px 0; }
+  .ctl + .ctl { border-top:1px solid var(--line); }
+  .ctl-label { flex:0 0 96px; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase;
+               letter-spacing:.05em; padding-top:7px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; flex:1; align-items:center; }
+  .chip { font:inherit; font-size:13px; padding:4px 11px; border-radius:999px; cursor:pointer;
+          border:1px solid #d1d5db; background:#fff; color:#9ca3af; }
+  .chip.on { border-color:#9ca3af; color:var(--ink); background:#e5e7eb; }
+  .chip.hl { color:#fff; font-weight:600; border-color:transparent; }
+  .chip .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; vertical-align:1px; }
+  .group-sep { flex-basis:100%; height:0; }
+  .actions { display:flex; gap:6px; margin-left:auto; }
+  .btn { font:inherit; font-size:12px; padding:3px 9px; border-radius:6px; border:1px solid #d1d5db;
+         background:#fff; color:#374151; cursor:pointer; }
+  .btn:hover, .chip:hover { border-color:#6b7280; }
+  .hint { font-size:13px; color:var(--muted); }
+
+  /* panels (same look as the static chart) */
+  .grid { display:flex; flex-wrap:wrap; justify-content:center; gap:44px 48px; }
+  .grid section { flex:0 0 440px; }
+  h2 { margin:0; font-size:24px; font-weight:700; letter-spacing:-.01em; }
+  .metric { color:var(--muted); font-size:16px; margin:4px 0 18px; }
+  .row { display:grid; grid-template-columns:205px 1fr 48px; align-items:center; gap:10px; height:34px; }
+  .name { text-align:right; font-size:16px; color:#374151; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { height:20px; border-radius:4px; background:var(--track); transition:width .25s; }
+  .val { font-size:16px; color:#374151; font-variant-numeric:tabular-nums; }
+  .row.hl .name, .row.hl .val { color:var(--ink); font-weight:700; }
+  .empty { color:var(--muted); text-align:center; padding:40px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="controls">
+    <div class="ctl"><div class="ctl-label">Preset</div><div class="chips" id="presets"></div></div>
+    <div class="ctl"><div class="ctl-label">Benchmarks</div><div class="chips" id="benches"></div></div>
+    <div class="ctl"><div class="ctl-label">Models</div><div class="chips" id="models"></div></div>
+    <div class="ctl"><div class="ctl-label">Highlight</div><div class="chips" id="highlight"></div></div>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+<script>
+// ---- data: from results/<run>/README.md summary tables (null = not run / not finished) ----
+const BENCHES = [
+  // [id, title, metric subtitle]
+  ["gpqa",    "GPQA Diamond",     "accuracy, flexible-extract (198)"],
+  ["mmlu",    "MMLU-Pro",         "accuracy (504), bold answers accepted"],
+  ["lcb",     "LiveCodeBench",    "pass@1 (200)"],
+  ["scicode", "SciCode",          "sub-step accuracy (30 problems)"],
+  ["hle",     "HLE",              "accuracy, LLM judge (250)"],
+  ["bfclnl",  "BFCL v4 Non-Live", "single-turn accuracy"],
+  ["bfcll",   "BFCL v4 Live",     "single-turn accuracy"],
+  ["deepswe", "DeepSWE",          "pass@1 (64 tasks)"],
+];
+const MODELS = [
+  // [name, family, run dir, ...values in BENCHES order]
+  ["Ergo MXFP8",                "Ergo",     "ergo-mxfp8",               92.42, 87.50, 96.5, 42.1,  48.0, 81.65, 76.68, 73.4],
+  ["Ergo MXFP4",                "Ergo",     "ergo-mxfp4",               88.89, 86.51, 96.0, 43.9,  42.0, 81.15, 74.09, 65.6],
+  ["DeepSeek V4.1 Flash FP8",   "DeepSeek", "dsv41-flash-fp8",          90.91, 87.10, 96.5, 49.1,  36.8, 85.04, 78.39, 65.6],
+  ["DeepSeek V4.1 Flash NVFP4", "DeepSeek", "dsv41-nvfp4",              88.89, 87.10, 96.0, 50.9,  40.8, 84.40, 75.87, 70.3],
+  ["GLM 5.3 FP8",               "GLM",      "glm5.3-fp8",               85.86, 86.31, 93.0, 45.6,  38.4, 88.29, 80.53, 75.0],
+  ["GLM 5.3 NVFP4",             "GLM",      "glm5.3-nvfp4",             88.38, 87.70, 95.5, 45.6,  34.4, 87.83, 79.64, 65.6],
+  ["GLM 5.3 W4AFP8",            "GLM",      "glm5.3-w4afp8",            87.88, 85.32, 95.5, 40.35, 34.4, 88.60, 80.16, 70.3],
+  ["GLM 5.2",                   "GLM",      "glm5.2-selfhost-extended", 84.34, 84.33, 61.31,40.35, 38.0, 88.69, 81.94, 31.25],
+  ["gemma-4-31b FP8",           "Gemma",    "gemma4-31b-fp8",           52.53, 83.13, 98.48,41.23, 12.4, 87.96, 81.57, 0.0],
+  ["Qwen3.8 27B FP8",           "Qwen",     "qwen3.8-27b-fp8",          86.87, 81.55, 96.5, 43.0,  31.2, 86.77, 80.46, null],
+  ["Qwen4 35B-A3B FP8",         "Qwen",     "qwen4-35b-a3b-fp8",        85.35, 81.94, 84.5, 37.7,  31.6, 84.19, 77.57, null],
+  ["Qwen4 35B-A3B FP8 xhigh",   "Qwen",     "qwen4-35b-a3b-fp8-xhigh",  82.83, 83.93, 85.5, 39.5,  27.2, 82.23, 75.65, null],
+  ["Qwen4 35B-A3B BF16",        "Qwen",     "qwen4-35b-a3b-bf16",       84.34, 83.13, 80.5, 33.3,  26.0, 84.69, 77.13, null],
+  ["Qwen4 35B-A3B NVFP4",       "Qwen",     "qwen4-35b-a3b-nvfp4",      84.85, 83.53, 86.0, null,  24.0, 84.77, 77.35, null],
+];
+// highlight colors, given out in the order models are highlighted (first two = the original dark/light blue)
+const HL_COLORS = ["#2563eb","#60a5fa","#f59e0b","#10b981","#8b5cf6","#ef4444","#0891b2","#db2777"];
+
+const ALL_M = MODELS.map(m => m[0]);
+const ALL_B = BENCHES.map(b => b[0]);
+const PRESETS = {
+  "Ergo vs DeepSeek / GLM 5.3": { m:["Ergo MXFP8","Ergo MXFP4","DeepSeek V4.1 Flash FP8","DeepSeek V4.1 Flash NVFP4","GLM 5.3 FP8","GLM 5.3 NVFP4"],
+                                  h:["Ergo MXFP8","Ergo MXFP4"], b:ALL_B },
+  "All models":   { m:ALL_M, h:[], b:ALL_B },
+  "Large models": { m:ALL_M.filter(n => !n.startsWith("Qwen") && !n.startsWith("gemma")), h:[], b:ALL_B },
+  "GLM family":   { m:ALL_M.filter(n => n.startsWith("GLM")), h:["GLM 5.3 FP8","GLM 5.3 NVFP4"], b:ALL_B },
+  "Qwen family":  { m:ALL_M.filter(n => n.startsWith("Qwen")), h:["Qwen3.8 27B FP8"], b:ALL_B.filter(b => b !== "deepswe") },
+};
+const DEFAULT_PRESET = "Ergo vs DeepSeek / GLM 5.3";
+
+// ---- state, mirrored in the URL hash so a view can be shared ----
+let S;
+function applyPreset(name) { const p = PRESETS[name]; S = { m:new Set(p.m), h:[...p.h], b:new Set(p.b) }; }
+function encode() {
+  const idx = (arr, all) => arr.map(x => all.indexOf(x)).filter(i => i >= 0).join(".");
+  return `m=${idx([...S.m], ALL_M)}&h=${idx(S.h, ALL_M)}&b=${idx([...S.b], ALL_B)}`;
+}
+function decode(hash) {
+  const q = new URLSearchParams(hash.replace(/^#/, ""));
+  if (!q.has("m")) return false;
+  const pick = (k, all) => (q.get(k) || "").split(".").filter(Boolean).map(Number).map(i => all[i]).filter(Boolean);
+  S = { m:new Set(pick("m", ALL_M)), h:pick("h", ALL_M), b:new Set(pick("b", ALL_B)) };
+  return true;
+}
+const hlColor = name => HL_COLORS[S.h.indexOf(name) % HL_COLORS.length];
+
+// ---- controls ----
+function chip(label, cls, onClick, style = "", sw = "") {
+  const b = document.createElement("button");
+  b.className = "chip " + cls; b.style.cssText = style;
+  b.innerHTML = (sw ? `<span class="sw" style="background:${sw}"></span>` : "") + label;
+  b.onclick = onClick; return b;
+}
+function btn(label, onClick) { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.onclick = onClick; return b; }
+function actions(...btns) { const d = document.createElement("div"); d.className = "actions"; d.append(...btns); return d; }
+
+function renderControls() {
+  const P = document.getElementById("presets"); P.innerHTML = "";
+  for (const name in PRESETS) P.append(chip(name, "on", () => { applyPreset(name); update(); }));
+
+  const B = document.getElementById("benches"); B.innerHTML = "";
+  for (const [id, title] of BENCHES)
+    B.append(chip(title, S.b.has(id) ? "on" : "", () => { S.b.has(id) ? S.b.delete(id) : S.b.add(id); update(); }));
+  B.append(actions(btn("all", () => { S.b = new Set(ALL_B); update(); }), btn("none", () => { S.b.clear(); update(); })));
+
+  const M = document.getElementById("models"); M.innerHTML = "";
+  let fam = null;
+  for (const [name, family] of MODELS) {
+    if (fam && family !== fam) M.append(Object.assign(document.createElement("div"), { className:"group-sep" }));
+    fam = family;
+    M.append(chip(name, S.m.has(name) ? "on" : "", () => {
+      if (S.m.has(name)) { S.m.delete(name); S.h = S.h.filter(x => x !== name); } else S.m.add(name);
+      update();
+    }));
+  }
+  M.append(actions(btn("all", () => { S.m = new Set(ALL_M); update(); }), btn("none", () => { S.m.clear(); S.h = []; update(); })));
+
+  const H = document.getElementById("highlight"); H.innerHTML = "";
+  if (!S.m.size) { H.innerHTML = `<span class="hint">select models first</span>`; return; }
+  for (const [name] of MODELS) {
+    if (!S.m.has(name)) continue;
+    const on = S.h.includes(name);
+    H.append(chip(name, on ? "hl" : "on", () => {
+      S.h = on ? S.h.filter(x => x !== name) : [...S.h, name]; update();
+    }, on ? `background:${hlColor(name)}` : "", on ? "" : "#cbd5e1"));
+  }
+  H.append(actions(btn("clear", () => { S.h = []; update(); })));
+}
+
+// ---- panels ----
+function renderPanels() {
+  const grid = document.getElementById("grid"); grid.innerHTML = "";
+  BENCHES.forEach(([id, title, metric], bi) => {
+    if (!S.b.has(id)) return;
+    const rows = MODELS.map((m, i) => ({ name:m[0], v:m[3 + bi], i }))
+                       .filter(r => S.m.has(r.name) && r.v != null)
+                       .sort((a, b) => b.v - a.v || a.i - b.i);
+    if (!rows.length) return;
+    const max = Math.max(...rows.map(r => r.v));
+    let h = `<section><h2>${title}</h2><div class="metric">${metric}</div>`;
+    for (const r of rows) {
+      const hl = S.h.includes(r.name);
+      h += `<div class="row ${hl ? "hl" : ""}"><div class="name" title="${r.name}">${r.name}</div>
+            <div><div class="bar" style="width:${(r.v / max * 100).toFixed(1)}%;${hl ? `background:${hlColor(r.name)}` : ""}"></div></div>
+            <div class="val">${r.v.toFixed(1)}</div></div>`;
+    }
+    grid.insertAdjacentHTML("beforeend", h + "</section>");
+  });
+  if (!grid.children.length) grid.innerHTML = `<div class="empty">Nothing to show: pick at least one benchmark and one model.</div>`;
+}
+
+function update() {
+  history.replaceState(null, "", "#" + encode());
+  renderControls(); renderPanels();
+}
+if (!decode(location.hash)) applyPreset(DEFAULT_PRESET);
+update();
+</script>
+</body>
+</html>
