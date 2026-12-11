@@ -41,6 +41,21 @@
   .val { font-size:16px; color:#374151; font-variant-numeric:tabular-nums; }
   .row.hl .name, .row.hl .val { color:var(--ink); font-weight:700; }
   .empty { color:var(--muted); text-align:center; padding:40px 0; }
+
+  /* text and vision side by side when both are shown */
+  body.split .wrap { max-width:2200px; padding-left:20px; padding-right:20px; }
+  .sides { display:flex; flex-wrap:wrap; gap:44px 0; }
+  .side { flex:1 1 0; min-width:480px; padding:0 18px; }
+  /* compact panels so each side holds 2+ columns instead of one long stack */
+  .side .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(310px, 1fr)); gap:36px 28px; }
+  .side h2 { font-size:19px; }
+  .side .metric { font-size:13px; margin:3px 0 12px; }
+  .side .row { grid-template-columns:174px 1fr 36px; gap:8px; height:27px; }
+  .side .name, .side .val { font-size:13px; }
+  .side .bar { height:16px; }
+  .side + .side { border-left:1px solid var(--line); }
+  .side-title { font-size:13px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.08em;
+                text-align:center; margin:0 0 24px; }
 </style>
 </head>
 <body>
@@ -56,45 +71,65 @@
 <script>
 // ---- data: from results/<run>/README.md summary tables (null = not run / not finished) ----
 const BENCHES = [
-  // [id, title, metric subtitle]
-  ["gpqa",    "GPQA Diamond",     "accuracy, flexible-extract (198)"],
-  ["mmlu",    "MMLU-Pro",         "accuracy (504), bold answers accepted"],
-  ["lcb",     "LiveCodeBench",    "pass@1 (200)"],
-  ["scicode", "SciCode",          "sub-step accuracy (30 problems)"],
-  ["hle",     "HLE",              "accuracy, LLM judge (250)"],
-  ["bfclnl",  "BFCL v4 Non-Live", "single-turn accuracy"],
-  ["bfcll",   "BFCL v4 Live",     "single-turn accuracy"],
-  ["deepswe", "DeepSWE",          "pass@1 (64 tasks)"],
+  // [id, title, metric subtitle, group]
+  ["gpqa",    "GPQA Diamond",     "accuracy, flexible-extract (198)",      "text"],
+  ["mmlu",    "MMLU-Pro",         "accuracy (504), bold answers accepted", "text"],
+  ["lcb",     "LiveCodeBench",    "pass@1 (200)",                          "text"],
+  ["scicode", "SciCode",          "sub-step accuracy (30 problems)",       "text"],
+  ["hle",     "HLE",              "accuracy, LLM judge (250)",             "text"],
+  ["bfclnl",  "BFCL v4 Non-Live", "single-turn accuracy",                  "text"],
+  ["bfcll",   "BFCL v4 Live",     "single-turn accuracy",                  "text"],
+  ["deepswe", "DeepSWE",          "pass@1 (64 tasks)",                     "text"],
+  ["rwqa",    "RealWorldQA",      "exact match (765)",                     "vision"],
+  ["mmmu",    "MMMU",             "val accuracy (900)",                    "vision"],
+  ["mmmupro", "MMMU-Pro",         "mean of standard and vision (1730 each)", "vision"],
+  ["ocr",     "OCRBench",         "accuracy (1000)",                       "vision"],
+  ["docvqa",  "DocVQA",           "val ANLS (5349)",                       "vision"],
+  ["chartqa", "ChartQA",          "relaxed accuracy (2500)",               "vision"],
+  ["hallu",   "HallusionBench",   "aAcc, judge deepseek-v4.1-flash (951)", "vision"],
 ];
+const NV = Symbol("no vision");
 const MODELS = [
-  // [name, family, run dir, ...values in BENCHES order]
-  ["Ergo MXFP8",                "Ergo",     "ergo-mxfp8",               92.42, 87.50, 96.5, 42.1,  48.0, 81.65, 76.68, 73.4],
-  ["Ergo MXFP4",                "Ergo",     "ergo-mxfp4",               88.89, 86.51, 96.0, 43.9,  42.0, 81.15, 74.09, 65.6],
-  ["DeepSeek V4.1 Flash FP8",   "DeepSeek", "dsv41-flash-fp8",          90.91, 87.10, 96.5, 49.1,  36.8, 85.04, 78.39, 65.6],
-  ["DeepSeek V4.1 Flash NVFP4", "DeepSeek", "dsv41-nvfp4",              88.89, 87.10, 96.0, 50.9,  40.8, 84.40, 75.87, 70.3],
-  ["GLM 5.3 FP8",               "GLM",      "glm5.3-fp8",               85.86, 86.31, 93.0, 45.6,  38.4, 88.29, 80.53, 75.0],
-  ["GLM 5.3 NVFP4",             "GLM",      "glm5.3-nvfp4",             88.38, 87.70, 95.5, 45.6,  34.4, 87.83, 79.64, 65.6],
-  ["GLM 5.3 W4AFP8",            "GLM",      "glm5.3-w4afp8",            87.88, 85.32, 95.5, 40.35, 34.4, 88.60, 80.16, 70.3],
-  ["GLM 5.2",                   "GLM",      "glm5.2-selfhost-extended", 84.34, 84.33, 61.31,40.35, 38.0, 88.69, 81.94, 31.25],
-  ["gemma-4-31b FP8",           "Gemma",    "gemma4-31b-fp8",           52.53, 83.13, 98.48,41.23, 12.4, 87.96, 81.57, 0.0],
-  ["Qwen3.8 27B FP8",           "Qwen",     "qwen3.8-27b-fp8",          86.87, 81.55, 96.5, 43.0,  31.2, 86.77, 80.46, null],
-  ["Qwen4 35B-A3B FP8",         "Qwen",     "qwen4-35b-a3b-fp8",        85.35, 81.94, 84.5, 37.7,  31.6, 84.19, 77.57, null],
-  ["Qwen4 35B-A3B FP8 xhigh",   "Qwen",     "qwen4-35b-a3b-fp8-xhigh",  82.83, 83.93, 85.5, 39.5,  27.2, 82.23, 75.65, null],
-  ["Qwen4 35B-A3B BF16",        "Qwen",     "qwen4-35b-a3b-bf16",       84.34, 83.13, 80.5, 33.3,  26.0, 84.69, 77.13, null],
-  ["Qwen4 35B-A3B NVFP4",       "Qwen",     "qwen4-35b-a3b-nvfp4",      84.85, 83.53, 86.0, null,  24.0, 84.77, 77.35, null],
-];
+  // [name, family, run dir, ...values in BENCHES order (text, then vision)]
+  // text-only models (Ergo) and runs without vision results have null vision values
+  ["Ergo MXFP8",                "Ergo",     "ergo-mxfp8",               92.42, 87.50, 96.5, 42.1,  48.0, 81.65, 76.68, 73.4,  NV],
+  ["Ergo MXFP4",                "Ergo",     "ergo-mxfp4",               88.89, 86.51, 96.0, 43.9,  42.0, 81.15, 74.09, 65.6,  NV],
+  ["DeepSeek V4.1 Flash FP8",   "DeepSeek", "dsv41-flash-fp8",          90.91, 87.10, 96.5, 49.1,  36.8, 85.04, 78.39, 65.6,  NV],
+  ["DeepSeek V4.1 Flash NVFP4", "DeepSeek", "dsv41-nvfp4",              88.89, 87.10, 96.0, 50.9,  40.8, 84.40, 75.87, 70.3,  NV],
+  ["GLM 5.3 FP8",               "GLM",      "glm5.3-fp8",               85.86, 86.31, 93.0, 45.6,  38.4, 88.29, 80.53, 75.0,  NV],
+  ["GLM 5.3 NVFP4",             "GLM",      "glm5.3-nvfp4",             88.38, 87.70, 95.5, 45.6,  34.4, 87.83, 79.64, 65.6,  NV],
+  ["GLM 5.3 W4AFP8",            "GLM",      "glm5.3-w4afp8",            87.88, 85.32, 95.5, 40.35, 34.4, 88.60, 80.16, 70.3,  NV],
+  ["GLM 5.2",                   "GLM",      "glm5.2-selfhost-extended", 84.34, 84.33, 61.31,40.35, 38.0, 88.69, 81.94, 31.25, NV],
+  ["gemma-4-31b FP8",           "Gemma",    "gemma4-31b-fp8",           52.53, 83.13, 98.48,41.23, 12.4, 87.96, 81.57, 0.0,   NV],
+  ["gemma-4-31b FP8 thinking",  "Gemma",    "gemma4-31b-fp8-think",     81.31, 85.32, 89.0, 43.0,  27.2, 87.98, 82.31, null,  71.24, 78.78, 70.87, 86.70, 91.22, 53.60, 72.87],
+  //                                                                      RWQA   MMMU   MMMU-Pro OCR  DocVQA ChartQA Hallu
+  ["Qwen3.8 27B FP8",           "Qwen",     "qwen3.8-27b-fp8",          86.87, 81.55, 96.5, 43.0,  31.2, 86.77, 80.46, null,  83.66, 81.44, 75.90, 85.30, 96.69, 82.52, 76.24],
+  ["Qwen3.8 27B BF16",          "Qwen",     "qwen3.8-27b-bf16-xhigh",   84.85, 82.94, 97.0, 41.2,  32.4, 85.17, 79.94, null,  82.88, 80.67, 75.32, 84.90, 96.72, 82.28, 74.97],
+  ["Qwen3.8 27B BF16 medium",   "Qwen",     "qwen3.8-27b-bf16-medium",  81.82, 81.75, 96.0, 40.4,  17.2, 87.23, 82.61, null,  80.39, 79.11, 73.56, 85.60, 96.69, 82.48, 76.55],
+  ["Qwen3.8 27B NVFP4",         "Qwen",     "qwen3.8-27b-nvfp4",        88.38, 80.75, 97.0, 48.2,  26.0, 85.35, 80.75, null,  82.88, 80.78, 75.09, 84.70, 96.82, 79.72, 77.18],
+  ["Qwen4 35B-A3B FP8",         "Qwen",     "qwen4-35b-a3b-fp8",        85.35, 81.94, 84.5, 37.7,  31.6, 84.19, 77.57, null,  82.61, 81.56, 75.43, 88.60, 96.81, 83.84, 77.08],
+  ["Qwen4 35B-A3B FP8 xhigh",   "Qwen",     "qwen4-35b-a3b-fp8-xhigh",  82.83, 83.93, 85.5, 39.5,  27.2, 82.23, 75.65, null,  83.01, 79.33, 72.92, 88.60, 81.20, 66.00, 76.66],
+  ["Qwen4 35B-A3B BF16",        "Qwen",     "qwen4-35b-a3b-bf16",       84.34, 83.13, 80.5, 33.3,  26.0, 84.69, 77.13, null,  83.01, 81.00, 75.52, 87.90, 96.73, 84.60, 77.50],
+  ["Qwen4 35B-A3B NVFP4",       "Qwen",     "qwen4-35b-a3b-nvfp4",      84.85, 83.53, 86.0, 38.6,  24.0, 84.77, 77.35, null,  82.61, 80.67, 74.98, 88.00, 96.65, 84.76, 77.81],
+].map(r => r.flatMap(x => x === NV ? Array(7).fill(null) : [x]));
 // highlight colors, given out in the order models are highlighted (first two = the original dark/light blue)
 const HL_COLORS = ["#2563eb","#60a5fa","#f59e0b","#10b981","#8b5cf6","#ef4444","#0891b2","#db2777"];
 
 const ALL_M = MODELS.map(m => m[0]);
 const ALL_B = BENCHES.map(b => b[0]);
+const TEXT_B = BENCHES.filter(b => b[3] === "text").map(b => b[0]);
+const VIS_B  = BENCHES.filter(b => b[3] === "vision").map(b => b[0]);
+const hasVision = m => m.slice(3 + TEXT_B.length).some(v => v != null);
 const PRESETS = {
   "Ergo vs DeepSeek / GLM 5.3": { m:["Ergo MXFP8","Ergo MXFP4","DeepSeek V4.1 Flash FP8","DeepSeek V4.1 Flash NVFP4","GLM 5.3 FP8","GLM 5.3 NVFP4"],
-                                  h:["Ergo MXFP8","Ergo MXFP4"], b:ALL_B },
+                                  h:["Ergo MXFP8","Ergo MXFP4"], b:TEXT_B },
   "All models":   { m:ALL_M, h:[], b:ALL_B },
-  "Large models": { m:ALL_M.filter(n => !n.startsWith("Qwen") && !n.startsWith("gemma")), h:[], b:ALL_B },
-  "GLM family":   { m:ALL_M.filter(n => n.startsWith("GLM")), h:["GLM 5.3 FP8","GLM 5.3 NVFP4"], b:ALL_B },
+  "Large models": { m:ALL_M.filter(n => !n.startsWith("Qwen") && !n.startsWith("gemma")), h:[], b:TEXT_B },
+  "GLM family":   { m:ALL_M.filter(n => n.startsWith("GLM")), h:["GLM 5.3 FP8","GLM 5.3 NVFP4"], b:TEXT_B },
   "Qwen family":  { m:ALL_M.filter(n => n.startsWith("Qwen")), h:["Qwen3.8 27B FP8"], b:ALL_B.filter(b => b !== "deepswe") },
+  "Qwen3.8 27B":  { m:ALL_M.filter(n => n.startsWith("Qwen3.8")), h:["Qwen3.8 27B FP8","Qwen3.8 27B NVFP4"], b:ALL_B.filter(b => b !== "deepswe") },
+  "Small models": { m:ALL_M.filter(n => n.startsWith("Qwen") || n.startsWith("gemma")), h:["gemma-4-31b FP8 thinking","Qwen3.8 27B FP8"], b:ALL_B.filter(b => b !== "deepswe") },
+  "Vision":       { m:MODELS.filter(hasVision).map(m => m[0]), h:["Qwen3.8 27B FP8","Qwen4 35B-A3B FP8"], b:VIS_B },
 };
 const DEFAULT_PRESET = "Ergo vs DeepSeek / GLM 5.3";
 
@@ -127,11 +162,17 @@ function actions(...btns) { const d = document.createElement("div"); d.className
 function renderControls() {
   const P = document.getElementById("presets"); P.innerHTML = "";
   for (const name in PRESETS) P.append(chip(name, "on", () => { applyPreset(name); update(); }));
+  P.append(actions(btn("export PNG", exportPNG)));
 
   const B = document.getElementById("benches"); B.innerHTML = "";
-  for (const [id, title] of BENCHES)
+  let grp = null;
+  for (const [id, title, , group] of BENCHES) {
+    if (grp && group !== grp) B.append(Object.assign(document.createElement("div"), { className:"group-sep" }));
+    grp = group;
     B.append(chip(title, S.b.has(id) ? "on" : "", () => { S.b.has(id) ? S.b.delete(id) : S.b.add(id); update(); }));
-  B.append(actions(btn("all", () => { S.b = new Set(ALL_B); update(); }), btn("none", () => { S.b.clear(); update(); })));
+  }
+  B.append(actions(btn("text", () => { S.b = new Set(TEXT_B); update(); }), btn("vision", () => { S.b = new Set(VIS_B); update(); }),
+                   btn("all", () => { S.b = new Set(ALL_B); update(); }), btn("none", () => { S.b.clear(); update(); })));
 
   const M = document.getElementById("models"); M.innerHTML = "";
   let fam = null;
@@ -160,7 +201,8 @@ function renderControls() {
 // ---- panels ----
 function renderPanels() {
   const grid = document.getElementById("grid"); grid.innerHTML = "";
-  BENCHES.forEach(([id, title, metric], bi) => {
+  const html = { text:"", vision:"" };
+  BENCHES.forEach(([id, title, metric, group], bi) => {
     if (!S.b.has(id)) return;
     const rows = MODELS.map((m, i) => ({ name:m[0], v:m[3 + bi], i }))
                        .filter(r => S.m.has(r.name) && r.v != null)
@@ -171,12 +213,58 @@ function renderPanels() {
     for (const r of rows) {
       const hl = S.h.includes(r.name);
       h += `<div class="row ${hl ? "hl" : ""}"><div class="name" title="${r.name}">${r.name}</div>
-            <div><div class="bar" style="width:${(r.v / max * 100).toFixed(1)}%;${hl ? `background:${hlColor(r.name)}` : ""}"></div></div>
+            <div><div class="bar" data-pct="${(r.v / max).toFixed(4)}" style="width:${(r.v / max * 100).toFixed(1)}%;${hl ? `background:${hlColor(r.name)}` : ""}"></div></div>
             <div class="val">${r.v.toFixed(1)}</div></div>`;
     }
-    grid.insertAdjacentHTML("beforeend", h + "</section>");
+    html[group] += h + "</section>";
   });
+  const split = html.text && html.vision;
+  document.body.classList.toggle("split", !!split);
+  grid.className = split ? "sides" : "grid";
+  grid.innerHTML = split
+    ? `<div class="side"><div class="side-title">Text</div><div class="grid">${html.text}</div></div>` +
+      `<div class="side"><div class="side-title">Vision</div><div class="grid">${html.vision}</div></div>`
+    : html.text + html.vision;
   if (!grid.children.length) grid.innerHTML = `<div class="empty">Nothing to show: pick at least one benchmark and one model.</div>`;
+}
+
+// ---- export: redraw the visible panels onto a canvas at their on-screen positions ----
+function exportPNG() {
+  const grid = document.getElementById("grid"), secs = [...grid.querySelectorAll("section")];
+  if (!secs.length) return;
+  const PAD = 32, SC = 2;
+  const box = [...secs, ...grid.querySelectorAll(".side")].map(s => s.getBoundingClientRect());
+  const x0 = Math.min(...box.map(b => b.left)), x1 = Math.max(...box.map(b => b.right));
+  const y0 = Math.min(...box.map(b => b.top)),  y1 = Math.max(...box.map(b => b.bottom));
+  const cv = document.createElement("canvas");
+  cv.width = (x1 - x0 + 2 * PAD) * SC; cv.height = (y1 - y0 + 2 * PAD) * SC;
+  const c = cv.getContext("2d"); c.scale(SC, SC);
+  c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
+  const font = getComputedStyle(document.body).fontFamily;
+  const X = r => r.left - x0 + PAD, Y = r => r.top - y0 + PAD;
+  const text = (el, align = "left") => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    c.font = `${cs.fontWeight} ${cs.fontSize} ${font}`; c.fillStyle = cs.color;
+    c.textAlign = align; c.textBaseline = "middle";
+    let t = cs.textTransform === "uppercase" ? el.textContent.toUpperCase() : el.textContent;
+    if (c.measureText(t).width > r.width) { while (t && c.measureText(t + "…").width > r.width) t = t.slice(0, -1); t += "…"; }
+    c.fillText(t, X(r) + (align === "right" ? r.width : align === "center" ? r.width / 2 : 0), Y(r) + r.height / 2);
+  };
+  for (const t of grid.querySelectorAll(".side-title")) text(t, "center");
+  for (const sd of [...grid.querySelectorAll(".side")].slice(1)) {
+    const r = sd.getBoundingClientRect(); c.fillStyle = "#e5e7eb"; c.fillRect(X(r), Y(r), 1, r.height);
+  }
+  for (const s of secs) {
+    text(s.querySelector("h2")); text(s.querySelector(".metric"));
+    for (const row of s.querySelectorAll(".row")) {
+      text(row.querySelector(".name"), "right"); text(row.querySelector(".val"));
+      const bar = row.querySelector(".bar"), track = bar.parentElement.getBoundingClientRect(), br = bar.getBoundingClientRect();
+      c.fillStyle = getComputedStyle(bar).backgroundColor;
+      c.beginPath(); c.roundRect(X(track), Y(br), track.width * +bar.dataset.pct, br.height, 4); c.fill();
+    }
+  }
+  const a = document.createElement("a");
+  a.download = "benchmark-comparison.png"; a.href = cv.toDataURL("image/png"); a.click();
 }
 
 function update() {
